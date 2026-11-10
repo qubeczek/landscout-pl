@@ -320,6 +320,34 @@ const { title = 'Działki' } = Astro.props;
             + 'category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(a.href) + ';end';
         }, true);
       })();
+      // iOS — strona przypięta do ekranu głównego (standalone): zewnętrzne linki otwierają się w nakładce.
+      // Schemat googlechromes:// otwiera je w Google Chrome (każdy link w nowej karcie);
+      // gdy Chrome nie zareagował (brak aplikacji) — fallback x-safari-https:// (iOS 17+) do Safari.
+      (function () {
+        const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+        if (!standalone || !/iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent)) return;
+        document.addEventListener('click', (e) => {
+          const a = e.target.closest && e.target.closest('a[href]');
+          if (!a || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
+          e.preventDefault();
+          const href = a.href;
+          // Google Maps → aplikacja Google Maps (comgooglemaps://), nie strona w Chrome.
+          if (/(^|\.)google\.[a-z.]+$/i.test(a.hostname) && a.pathname.startsWith('/maps')) {
+            const u = new URL(href), q = u.searchParams;
+            const dest = q.get('destination'), pt = q.get('query') || q.get('q');
+            const app = dest ? 'comgooglemaps://?daddr=' + encodeURIComponent(dest) + '&directionsmode=driving'
+              : pt ? 'comgooglemaps://?q=' + encodeURIComponent(pt) + '&center=' + encodeURIComponent(pt) + '&zoom=17&views=satellite'
+              : null;
+            if (app) {
+              location.href = app;
+              setTimeout(() => { if (!document.hidden) location.href = href.replace(/^http(s?):/, 'googlechrome$1:'); }, 1500);
+              return;
+            }
+          }
+          location.href = href.replace(/^http(s?):/, 'googlechrome$1:');
+          setTimeout(() => { if (!document.hidden) location.href = 'x-safari-' + href; }, 1500);
+        }, true);
+      })();
     </script>
     <script is:inline src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <slot name="scripts" />

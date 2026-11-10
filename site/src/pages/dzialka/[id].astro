@@ -22,6 +22,8 @@ const parcel = d.parcel ?? null;
 
 const mediaIcon = (v) => (v === true || v === 'tak' ? '✓' : v == null || v === false ? '—' : String(v));
 const point = pinOf(d);
+const gpOld: string | undefined = parcel?.geoportal_url
+  ?? (Array.isArray(parcel?.parcels) ? parcel.parcels.find((pp: any) => pp.geoportal_url)?.geoportal_url : undefined);
 ---
 <Base title={d.title ?? d.id}>
   <header>
@@ -100,11 +102,14 @@ const point = pinOf(d);
       <div class="panel">
         <div class="row" style="margin-bottom:6px; align-items:center; gap:6px; flex-wrap:wrap;">
           <strong>📍 Dane ewidencyjne</strong>
-          {parcel.confirmed === true && parcel.geoportal_url && (
-            <a class="btn ghost" href={parcel.geoportal_url} target="_blank" rel="noopener">Geoportal →</a>
+          {parcel.confirmed === true && gpOld && (
+            <>
+              <a class="btn ghost" href={gpOld} target="_blank" rel="noopener">Geoportal (stary) →</a>
+              <a class="btn ghost" href={gpOld.replace('/imap/Imgp_2.html?gpmap=gp0&', '/imapnext/imap/index.html?')} target="_blank" rel="noopener">Geoportal (nowy) →</a>
+            </>
           )}
-          {(parcel.gmaps_url || (d.lat && d.lon)) && (
-            <a class="btn ghost" href={parcel.gmaps_url || `https://www.google.com/maps?q=${d.lat},${d.lon}`} target="_blank" rel="noopener">Google Maps →</a>
+          {point && (
+            <a class="btn ghost" href={`https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lon}`} target="_blank" rel="noopener">Google Maps →</a>
           )}
         </div>
         <dl class="kv">
