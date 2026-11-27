@@ -5,7 +5,7 @@ const { title = 'Działki' } = Astro.props;
 <html lang="pl">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style is:global>
@@ -166,12 +166,14 @@ const { title = 'Działki' } = Astro.props;
         background:var(--panel2); border:1px solid var(--border); border-radius:6px; padding:1px 6px; }
       .seen-dot { color:var(--good); font-size:11px; }
       /* wskaźnik procesów w tle */
-      .jobs-ind { position:fixed; bottom:14px; right:14px; z-index:2200; }
+      .jobs-ind { position:fixed; top:calc(10px + env(safe-area-inset-top)); right:14px; z-index:2200; }
+      /* Wewnątrz przyklejonego nagłówka: wisi tuż pod nim. Przyklejony do dołu ekranu skakał na iOS przy chowaniu paska Safari. */
+      header > .jobs-ind { position:absolute; top:calc(100% + 8px); }
       .jobs-ind[hidden]{ display:none; }
       .jobs-btn { background:var(--panel); border:1px solid var(--border); border-radius:999px; padding:6px 12px;
         font-size:12px; color:var(--text); cursor:pointer; box-shadow:0 4px 16px rgba(0,0,0,.4); }
       .jobs-btn.has-run { border-color:var(--accent); color:var(--accent); }
-      .jobs-list { position:absolute; bottom:40px; right:0; width:min(340px,86vw); background:var(--panel);
+      .jobs-list { position:absolute; top:40px; right:0; width:min(340px,86vw); background:var(--panel);
         border:1px solid var(--border); border-radius:10px; padding:6px; box-shadow:0 8px 28px rgba(0,0,0,.45);
         max-height:50vh; overflow:auto; }
       .jobs-list[hidden]{ display:none; }
@@ -270,6 +272,7 @@ const { title = 'Działki' } = Astro.props;
         // wskaźnik procesów w tle (prawy dolny róg): aktywne + niedawno zakończone.
         // Zakończone znikają same po ~25 s; można je też usunąć ręcznie (✕).
         const ind = document.getElementById('jobs-ind');
+        const hdr = document.querySelector('header'); if (hdr && ind) hdr.appendChild(ind);
         const jbtn = document.getElementById('jobs-btn');
         const jcount = document.getElementById('jobs-count');
         const jlist = document.getElementById('jobs-list');
@@ -329,6 +332,8 @@ const { title = 'Działki' } = Astro.props;
         document.addEventListener('click', (e) => {
           const a = e.target.closest && e.target.closest('a[href]');
           if (!a || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
+          // Portale z własną aplikacją (universal links) — domyślne zachowanie iOS otwiera aplikację, Chrome tylko stronę.
+          if (/(^|\.)(olx|otodom)\.pl$/i.test(a.hostname)) return;
           e.preventDefault();
           const href = a.href;
           // Google Maps → aplikacja Google Maps (comgooglemaps://), nie strona w Chrome.

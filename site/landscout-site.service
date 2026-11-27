@@ -1,0 +1,16 @@
+# Strona LandScout (astro dev) za wspólnym proxy HTTPS (~/projects/infra-proxy): https://landscout.zion.priv.pl
+# Instalacja: cp site/landscout-site.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#             && systemctl --user enable --now landscout-site   (wymaga: loginctl enable-linger kuba)
+[Unit]
+Description=Strona LandScout (Astro, :4321)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/projects/landscout-pl/site
+Environment=PATH=%h/.local/share/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/node/bin/npm start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
