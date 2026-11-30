@@ -1,14 +1,20 @@
-# Strona LandScout (astro dev) za wspólnym proxy HTTPS (~/projects/infra-proxy): https://landscout.zion.priv.pl
+# Strona LandScout (zbudowany serwer Astro, node standalone) za wspólnym proxy HTTPS (~/projects/infra-proxy): https://landscout.zion.priv.pl
+# Serwer nasłuchuje wyłącznie na 127.0.0.1 — publicznie tylko przez Caddy. Nigdy nie uruchamiaj tu `astro dev`.
+# Budowa:     cd site && npm ci --ignore-scripts && npm run build
 # Instalacja: cp site/landscout-site.service ~/.config/systemd/user/ && systemctl --user daemon-reload
-#             && systemctl --user enable --now landscout-site   (wymaga: loginctl enable-linger kuba)
+#             && systemctl --user enable --now landscout-site   (wymaga: loginctl enable-linger $USER)
 [Unit]
-Description=Strona LandScout (Astro, :4321)
+Description=Strona LandScout (Astro build, 127.0.0.1:4321)
 After=network-online.target
 
 [Service]
 WorkingDirectory=%h/projects/landscout-pl/site
 Environment=PATH=%h/.local/share/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/share/node/bin/npm start
+Environment=HOST=127.0.0.1
+Environment=PORT=4321
+Environment=NODE_ENV=production
+EnvironmentFile=-%h/projects/landscout-pl/site/.env
+ExecStart=%h/.local/share/node/bin/node ./dist/server/entry.mjs
 Restart=on-failure
 RestartSec=5
 
