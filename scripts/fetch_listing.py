@@ -173,11 +173,30 @@ def fetch_otodom(url: str, transaction: str) -> dict | None:
         rec["coords_approx"] = False
     atype = (ad.get("advertiserType") or "").lower()
     rec["owner_type"] = "private" if atype == "private" else ("developer" if atype == "developer" else "agency")
-    rec["images"] = [img.get("large") for img in ad.get("images", []) or [] if img.get("large")]
+    rec["images"] = _otodom_images(ad.get("images"))
     rec["date_created"] = ad.get("createdAt")
     rec["description"] = re.sub(r"<[^>]+>", " ", ad.get("description") or "").strip() or None
     return rec
 
+
+
+def _otodom_images(items) -> list[str]:
+    """Adresy zdjęć z karty/listingu Otodom.
+
+    Otodom zmienił schemat obiektu zdjęcia: kiedyś `{"large": ..., "medium": ...}`,
+    obecnie `{"url": ..., "isFloorPlan": ...}`. Bierzemy pierwszy dostępny klucz.
+    """
+    out = []
+    for img in items or []:
+        if isinstance(img, str):
+            link = img
+        elif isinstance(img, dict):
+            link = img.get("large") or img.get("url") or img.get("medium") or img.get("small")
+        else:
+            link = None
+        if link and link not in out:
+            out.append(link)
+    return out
 
 # --- Facebook -------------------------------------------------------------
 def _fb_json_str(html: str, key: str) -> str | None:

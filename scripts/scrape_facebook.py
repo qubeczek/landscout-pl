@@ -246,8 +246,14 @@ def scan_group(group_id: str, max_posts: int = 40, headed: bool = False) -> dict
                     collected[pid] = _record_from_post(p, group_id, name)
                 if len(collected) >= max_posts:
                     break
-                stagnant = stagnant + 1 if len(collected) == before else 0
-                if stagnant >= 4:
+                # Feed FB renderuje leniwie (bywa >20 s do pierwszego permalinka) i wirtualizuje
+                # artykuły — dlatego stagnację liczymy DOPIERO od pierwszego znalezionego postu,
+                # a do tego czasu mielimy cierpliwie przez pierwsze ~25 scrolli.
+                if not scanned_ids:
+                    stagnant = 0 if _ < 12 else stagnant + 1
+                else:
+                    stagnant = stagnant + 1 if len(collected) == before else 0
+                if stagnant >= 8:
                     break
                 page.evaluate("window.scrollBy(0, 3000)")
                 page.wait_for_timeout(2000)

@@ -104,6 +104,25 @@ def _fetch_page_playwright(url: str) -> str | None:
         return None
 
 
+
+def _otodom_images(items) -> list[str]:
+    """Adresy zdjęć z karty/listingu Otodom.
+
+    Otodom zmienił schemat obiektu zdjęcia: kiedyś `{"large": ..., "medium": ...}`,
+    obecnie `{"url": ..., "isFloorPlan": ...}`. Bierzemy pierwszy dostępny klucz.
+    """
+    out = []
+    for img in items or []:
+        if isinstance(img, str):
+            link = img
+        elif isinstance(img, dict):
+            link = img.get("large") or img.get("url") or img.get("medium") or img.get("small")
+        else:
+            link = None
+        if link and link not in out:
+            out.append(link)
+    return out
+
 def _agency_owner_type(item: dict) -> str:
     if item.get("isPrivateOwner"):
         return "private"
@@ -158,7 +177,7 @@ def normalize(item: dict, transaction: str, kind: str = "dzialka") -> dict:
     rec["lon"] = None
     rec["coords_approx"] = True
     rec["owner_type"] = _agency_owner_type(item)
-    rec["images"] = [img.get("large") for img in (item.get("images") or []) if img.get("large")]
+    rec["images"] = _otodom_images(item.get("images"))
     rec["date_created"] = item.get("dateCreated")
     rec["description"] = item.get("shortDescription")
     rec["raw"] = {"terrain_area_m2": terrain}
