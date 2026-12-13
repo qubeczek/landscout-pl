@@ -191,20 +191,127 @@ def _fb_json_str(html: str, key: str) -> str | None:
         return None
 
 
-def _fb_images(html: str) -> list[str]:
-    """Galeria posta: z pól {"height":..,"width":..,"uri":"https://scontent..."} bierz największy
-    wariant każdego zdjęcia (nazwa pliku = tożsamość zdjęcia)."""
-    best: dict[str, tuple[int, str]] = {}
-    for m in re.finditer(r'"height":(\d+),"width":(\d+),"uri":"(https:\\?/\\?/scontent[^"]+?)"', html):
-        h, w = int(m.group(1)), int(m.group(2))
-        uri = m.group(3).replace("\\/", "/")
-        name = re.search(r"/([\w.-]+_n\.(?:jpe?g|png|webp))", uri)
-        if not name:
+def _fb_walk(o):
+    """Wszystkie słowniki w drzewie JSON (DFS, w kolejności dokumentu)."""
+    stack = [o]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            yield cur
+            stack.extend(reversed(list(cur.values())))
+        elif isinstance(cur, list):
+            stack.extend(reversed(cur))
+
+
+def _fb_story(html: str, post_id: str | None, text: str | None = None) -> dict | None:
+    """Węzeł Story TEGO posta z JSON-ów strony (`<script type="application/json">`).
+    Zalogowana strona posta zawiera też feed, reklamy i inne posty — wszystko, co dotyczy oferty
+    (treść, załączniki), bierzemy wyłącznie z węzła o `post_id` == id posta (fallback: ta sama treść)."""
+    by_id = by_text = None
+    for blob in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', html, re.S):
+        if '"attachments"' not in blob or (post_id and post_id not in blob and not text):
             continue
-        key = name.group(1)
-        if h * w > best.get(key, (0, ""))[0]:
-            best[key] = (h * w, uri)
-    return [uri for _, uri in best.values()]
+        try:
+            data = json.loads(blob)
+        except Exception:  # noqa: BLE001
+            continue
+        for d in _fb_walk(data):
+            if not isinstance(d.get("attachments"), list):
+                continue
+            msg = d.get("message")
+            has_msg = isinstance(msg, dict) and bool(msg.get("text"))
+            if post_id and str(d.get("post_id")) == post_id:
+                if has_msg:  # węzeł z treścią i załącznikami — najlepszy
+                    return d
+                by_id = by_id or d
+            elif by_text is None and text and has_msg and msg.get("text") == text:
+                by_text = d
+    return by_id or by_text
+
+
+def _fb_best_uri(photo: dict) -> tuple[int, str] | None:
+    """Największy wariant (photo_image/image/viewer_image…) węzła Photo: (pole, uri)."""
+    best = None
+    for v in photo.values():
+        if isinstance(v, dict) and isinstance(v.get("uri"), str) and "scontent" in v["uri"]:
+            area = (v.get("height") or 0) * (v.get("width") or 0)
+            if best is None or area > best[0]:
+                best = (area, v["uri"])
+    return best
+
+
+def _fb_photo_map(story: dict | None) -> dict[str, str]:
+    """Zdjęcia posta z załączników jego węzła Story (`attachments` → media / all_subattachments):
+    {id Photo: uri największego wariantu}, w kolejności galerii. Zdjęcia spoza tego posta
+    (feed, reklamy, awatary) nie są brane pod uwagę."""
+    best: dict[str, tuple[int, str]] = {}
+    for d in _fb_walk((story or {}).get("attachments") or []):
+        if d.get("__typename") != "Photo" or not d.get("id"):
+            continue
+        b = _fb_best_uri(d)
+        if b and (str(d["id"]) not in best or b[0] > best[str(d["id"])][0]):
+            best[str(d["id"])] = b
+    return {k: uri for k, (_, uri) in best.items()}
+
+
+def _fb_images(story: dict | None) -> list[str]:
+    """Galeria posta (tylko zdjęcia z węzła Story tego posta)."""
+    return list(_fb_photo_map(story).values())
+
+
+def _fb_gallery_walk(page, set_tok: str, known: dict[str, str], count: int) -> dict[str, str]:
+    """Galeria „+N": strona posta zawiera tylko kilka pierwszych zdjęć, resztę czytamy z przeglądarki
+    zdjęć (photo/?fbid=…&set=<gm.|pcb.><id posta>) idąc po `nextMediaAfterNodeId` aż do zamknięcia
+    cyklu lub `count` zdjęć. Każdy błąd → zostają zdjęcia już znane (bez zgadywania)."""
+    if not known:
+        return known
+    ordered: dict[str, str] = {}
+    cur = next(iter(known))
+    for _ in range(min(count, 60)):
+        if cur in ordered:
+            break
+        try:
+            page.goto(f"https://www.facebook.com/photo/?fbid={cur}&set={set_tok}",
+                      wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(2500)
+            html = page.content()
+        except Exception:  # noqa: BLE001
+            break
+        uri, nxt = None, None
+        for blob in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', html, re.S):
+            if "currMedia" not in blob and "nextMediaAfterNodeId" not in blob:
+                continue
+            try:
+                data = json.loads(blob)
+            except Exception:  # noqa: BLE001
+                continue
+            for d in _fb_walk(data):
+                cm = d.get("currMedia")
+                if isinstance(cm, dict) and str(cm.get("id")) == cur and not uri:
+                    b = _fb_best_uri(cm)
+                    uri = b[1] if b else None
+                nm = d.get("nextMediaAfterNodeId")
+                if isinstance(nm, dict) and nm.get("id") and not nxt:
+                    nxt = str(nm["id"])
+        if not uri:
+            break
+        ordered[cur] = uri
+        if not nxt:
+            break
+        cur = nxt
+    for k, v in known.items():  # zdjęcia z posta, których nie dało się przejść — na koniec
+        ordered.setdefault(k, v)
+    return ordered
+
+
+def _fb_gallery_count(story: dict | None) -> int:
+    """Liczba zdjęć posta wg FB (`all_subattachments.count`; galeria „+N" pokazuje tylko kilka)."""
+    n = 0
+    for d in _fb_walk((story or {}).get("attachments") or []):
+        sub = d.get("all_subattachments")
+        if isinstance(sub, dict) and isinstance(sub.get("count"), int):
+            n = max(n, sub["count"])
+    return n
 
 
 def _fb_area_m2(text: str) -> int | None:
@@ -225,7 +332,8 @@ def fetch_facebook(url: str, transaction: str) -> dict | None:
     zwykłe GET-y, więc czytamy ją przeglądarką na trwałym profilu ze `scrape_facebook`
     (zalogowanym, jeśli użytkownik wykonał `scrape_facebook.py --login`). Dane bierzemy z JSON-a
     wklejonego w HTML (message.text / formatted_price / location_text / creation_time / uri zdjęć).
-    Uwaga: posty z galerią „+N" pokazują wylogowanemu tylko pierwsze zdjęcia."""
+    Zdjęcia: tylko z węzła Story tego posta; galerię „+N" dociągamy z przeglądarki zdjęć
+    (wymaga zalogowanego profilu — wylogowanemu zostają pierwsze zdjęcia z posta)."""
     from playwright.sync_api import sync_playwright  # lokalnie — zależność opcjonalna
 
     import scrape_facebook as sfb
@@ -241,29 +349,50 @@ def fetch_facebook(url: str, transaction: str) -> dict | None:
                 page_title = page.title()
             except Exception:  # noqa: BLE001
                 page_title = ""
+            pid = (re.search(r"/(?:permalink|posts)/(\d+)", final_url)
+                   or re.search(r"sale_post_id=(\d+)", final_url)
+                   or re.search(r"story_fbid=(\d+)", final_url))
+            # Zalogowana strona posta zawiera też feed/reklamy/inne posty — treść i zdjęcia bierzemy
+            # tylko z węzła Story tego posta (nie „pierwsze z brzegu" z całego HTML-a).
+            story = _fb_story(html, pid.group(1) if pid else None, _fb_json_str(html, "message"))
+            photos = _fb_photo_map(story)
+            n_gallery = _fb_gallery_count(story)
+            if story and pid and n_gallery > len(photos):
+                set_tok = ("gm." if "/groups/" in final_url else "pcb.") + pid.group(1)
+                photos = _fb_gallery_walk(page, set_tok, photos, n_gallery)
         finally:
             ctx.close()
 
-    text = _fb_json_str(html, "message")
+    msg = (story or {}).get("message")
+    text = (msg.get("text") if isinstance(msg, dict) else None) or _fb_json_str(html, "message")
     if not text:
         return None
     gid = re.search(r"/groups/(\d+)", final_url)
-    pid = (re.search(r"/(?:permalink|posts)/(\d+)", final_url)
-           or re.search(r"sale_post_id=(\d+)", final_url))
     if not pid:
         return None
     group_id = gid.group(1) if gid else None
     post_id = pid.group(1)
-    permalink = (f"https://www.facebook.com/groups/{group_id}/permalink/{post_id}/"
-                 if group_id else final_url.split("?")[0])
+    author = re.search(r"[?&]id=(\d+)", final_url)
+    if group_id:
+        permalink = f"https://www.facebook.com/groups/{group_id}/permalink/{post_id}/"
+    elif "story_fbid=" in final_url and author:
+        # post z profilu prywatnego/strony (nie z grupy)
+        permalink = f"https://www.facebook.com/{author.group(1)}/posts/{post_id}/"
+    else:
+        permalink = final_url.split("?")[0]
 
-    price_txt = _fb_json_str(html, "formatted_price") or ""
+    # formatted_price/location_text są wiarygodne tylko w postach sprzedażowych grup; na stronie posta
+    # z profilu pochodzą z innych elementów (np. „1 USD", miasto z profilu) — wtedy bierzemy z treści.
+    price_txt = (_fb_json_str(html, "formatted_price") or "") if group_id else ""
     price = common.to_int(re.sub(r"[^\d]", "", price_txt)) if price_txt else None
     if price is None:
         m = re.search(r"cena[^\d]{0,20}([\d  .]{4,})", text, re.I)
         price = common.to_int(re.sub(r"[^\d]", "", m.group(1))) if m else None
 
-    loc_txt = _fb_json_str(html, "location_text") or ""
+    loc_txt = (_fb_json_str(html, "location_text") or "") if group_id else ""
+    if not loc_txt:
+        m = re.search(r"\U0001F4CD\s*([A-ZĄĆĘŁŃÓŚŹŻ][\w\-ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+(?:[ -][A-ZĄĆĘŁŃÓŚŹŻ][\w\-ąćęłńóśźż]+)*)", text)
+        loc_txt = m.group(1) if m else ""
     city, region = None, None
     if loc_txt:
         parts = [p.strip() for p in loc_txt.split(",") if p.strip()]
@@ -293,7 +422,7 @@ def fetch_facebook(url: str, transaction: str) -> dict | None:
     rec["location"] = {"city": city, "region": region, "address": None}
     rec["coords_approx"] = True
     rec["owner_type"] = "private"
-    rec["images"] = _fb_images(html)
+    rec["images"] = list(photos.values())
     rec["date_created"] = date_created
     rec["description"] = text
     area = _fb_area_m2(text)
