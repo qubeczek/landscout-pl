@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { startClaudeJob, runPriority } from '../../server/runner';
+import { startClaudeJob } from '../../server/runner';
+import { startReeval } from '../../server/reeval';
 
 export const prerender = false;
 
@@ -19,7 +20,9 @@ export const POST: APIRoute = async ({ request }) => {
       `Na samym końcu wypisz w OSTATNIEJ linii wyłącznie czysty JSON bez komentarza: ` +
       `{"ok":true,"id":"<id_oferty>","created":<true|false>} albo {"ok":false,"error":"<powód>"}.`;
     const jobId = startClaudeJob('ingest', `dodanie z linku: ${url}`, prompt, null,
-      (job) => { if (job.status === 'done' && job.result?.id) runPriority(['recompute', '--id', String(job.result.id)]); },
+      // po udanym ingeście od razu ocena podstawowa (score + sekcja „Ocena dopasowania”, bez zmiany statusu);
+      // priorytet przelicza się po ocenie
+      (job) => { if (job.status === 'done' && job.result?.id) startReeval(String(job.result.id), 'dodanie z linku'); },
     );
     return new Response(JSON.stringify({ ok: true, jobId }), {
       headers: { 'content-type': 'application/json' },
