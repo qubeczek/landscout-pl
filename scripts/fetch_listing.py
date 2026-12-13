@@ -7,6 +7,7 @@ Obsługa:
 - olx.pl     → window.__PRERENDERED_STATE__ → ad (zawiera lat/lon, params, zdjęcia)
 - otodom.pl  → <script id="__NEXT_DATA__"> → props.pageProps.ad (realne współrzędne)
 - gethome.pl → window.__INITIAL_STATE__ → obiekt oferty
+- facebook.com → post grupy (share/p/<token> lub permalink) przez trwały profil Playwright
 
 Użycie:
   python fetch_listing.py --url "https://www.otodom.pl/pl/oferta/...."
@@ -178,6 +179,137 @@ def fetch_otodom(url: str, transaction: str) -> dict | None:
     return rec
 
 
+# --- Facebook -------------------------------------------------------------
+def _fb_json_str(html: str, key: str) -> str | None:
+    """Wyciągnij wartość `"<key>":{... "text":"..."}` z JSON-a wklejonego w HTML posta."""
+    m = re.search(r'"' + key + r'":\{(?:[^{}]|\{[^{}]*\})*?"text":"((?:[^"\\]|\\.)*)"', html)
+    if not m:
+        return None
+    try:
+        return json.loads('"' + m.group(1) + '"')
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fb_images(html: str) -> list[str]:
+    """Galeria posta: z pól {"height":..,"width":..,"uri":"https://scontent..."} bierz największy
+    wariant każdego zdjęcia (nazwa pliku = tożsamość zdjęcia)."""
+    best: dict[str, tuple[int, str]] = {}
+    for m in re.finditer(r'"height":(\d+),"width":(\d+),"uri":"(https:\\?/\\?/scontent[^"]+?)"', html):
+        h, w = int(m.group(1)), int(m.group(2))
+        uri = m.group(3).replace("\\/", "/")
+        name = re.search(r"/([\w.-]+_n\.(?:jpe?g|png|webp))", uri)
+        if not name:
+            continue
+        key = name.group(1)
+        if h * w > best.get(key, (0, ""))[0]:
+            best[key] = (h * w, uri)
+    return [uri for _, uri in best.values()]
+
+
+def _fb_area_m2(text: str) -> int | None:
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*ha\b", text, re.I)
+    if m:
+        return int(round(float(m.group(1).replace(",", ".")) * 10000))
+    m = re.search(r"(\d[\d  .]{2,})\s*(?:m2|m²|mkw)", text, re.I)
+    if m:
+        return common.to_int(m.group(1))
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*ar(?:y|ów)?\b", text, re.I)
+    if m:
+        return int(round(float(m.group(1).replace(",", ".")) * 100))
+    return None
+
+
+def fetch_facebook(url: str, transaction: str) -> dict | None:
+    """Post z grupy FB (także link share/p/<token>). Strona jest renderowana JS-em i blokuje
+    zwykłe GET-y, więc czytamy ją przeglądarką na trwałym profilu ze `scrape_facebook`
+    (zalogowanym, jeśli użytkownik wykonał `scrape_facebook.py --login`). Dane bierzemy z JSON-a
+    wklejonego w HTML (message.text / formatted_price / location_text / creation_time / uri zdjęć).
+    Uwaga: posty z galerią „+N" pokazują wylogowanemu tylko pierwsze zdjęcia."""
+    from playwright.sync_api import sync_playwright  # lokalnie — zależność opcjonalna
+
+    import scrape_facebook as sfb
+
+    with sync_playwright() as pw:
+        ctx = sfb._open_context(pw, headless=True)
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_timeout(5000)
+            final_url, html = page.url, page.content()
+            try:
+                page_title = page.title()
+            except Exception:  # noqa: BLE001
+                page_title = ""
+        finally:
+            ctx.close()
+
+    text = _fb_json_str(html, "message")
+    if not text:
+        return None
+    gid = re.search(r"/groups/(\d+)", final_url)
+    pid = (re.search(r"/(?:permalink|posts)/(\d+)", final_url)
+           or re.search(r"sale_post_id=(\d+)", final_url))
+    if not pid:
+        return None
+    group_id = gid.group(1) if gid else None
+    post_id = pid.group(1)
+    permalink = (f"https://www.facebook.com/groups/{group_id}/permalink/{post_id}/"
+                 if group_id else final_url.split("?")[0])
+
+    price_txt = _fb_json_str(html, "formatted_price") or ""
+    price = common.to_int(re.sub(r"[^\d]", "", price_txt)) if price_txt else None
+    if price is None:
+        m = re.search(r"cena[^\d]{0,20}([\d  .]{4,})", text, re.I)
+        price = common.to_int(re.sub(r"[^\d]", "", m.group(1))) if m else None
+
+    loc_txt = _fb_json_str(html, "location_text") or ""
+    city, region = None, None
+    if loc_txt:
+        parts = [p.strip() for p in loc_txt.split(",") if p.strip()]
+        city = parts[0] if parts else None
+        region = parts[1] if len(parts) > 1 else None
+
+    ct = re.search(r'"creation_time":(\d{9,})', html)
+    date_created = None
+    if ct:
+        import datetime
+        date_created = datetime.datetime.fromtimestamp(int(ct.group(1))).isoformat(timespec="seconds")
+
+    first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+    group_name = (page_title.split("|")[0].strip() or None) if page_title else None
+    phone = re.search(r"(?:\+48[\s-]*)?(?:\d[\s-]?){9,11}", text)
+    is_dom = bool(re.search(r"\b(sprzedam|na sprzeda\u017c|oferuj\u0119)\s+(?:\w+\s+){0,2}"
+                            r"(dom|domek|gospodarstwo|siedlisko z|budynek mieszkalny)", text, re.I))
+
+    rec = common.empty_record()
+    rec["source"] = "facebook"
+    rec["source_id"] = f"{group_id}_{post_id}" if group_id else post_id
+    rec["url"] = permalink
+    rec["title"] = (first[:120] or "Post FB")
+    rec["kind"] = "dom" if is_dom else "dzialka"
+    rec["price"] = price
+    rec["transaction"] = transaction
+    rec["location"] = {"city": city, "region": region, "address": None}
+    rec["coords_approx"] = True
+    rec["owner_type"] = "private"
+    rec["images"] = _fb_images(html)
+    rec["date_created"] = date_created
+    rec["description"] = text
+    area = _fb_area_m2(text)
+    rec["area_m2"] = area
+    if area and price and not is_dom:
+        rec["price_per_m2"] = round(price / area)
+    rec["raw"] = {
+        "group_id": group_id,
+        "group_name": group_name,
+        "post_id": post_id,
+        "share_url": url if "/share/" in url else None,
+        "contact_phone": phone.group(0).strip() if phone else None,
+    }
+    return rec
+
+
 # --- gethome --------------------------------------------------------------
 def fetch_gethome(url: str, transaction: str) -> dict | None:
     html = common.http_get(url, accept="text/html").text
@@ -289,6 +421,7 @@ PORTALS = {
     "otodom.pl": fetch_otodom,
     "gethome.pl": fetch_gethome,
     "morizon.pl": fetch_morizon,
+    "facebook.com": fetch_facebook,
 }
 
 

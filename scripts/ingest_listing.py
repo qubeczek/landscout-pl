@@ -10,9 +10,11 @@ z .md (czyli już z pełnej karty, nie z chudego listingu).
 Jest to jeden punkt wejścia używany przez: skill `properties-ingest` (uruchamiany w agentach generycznych,
 możliwie z listą linków) oraz endpoint strony (ręczne dodanie linku przez użytkownika).
 
-Źródła bez „pełnej karty" do doczytania (Facebook): post FB nie jest re-fetchowalny po URL (logowanie +
-dynamika), a pełną treść mamy już ze skanu (scrape_facebook.py). Dla nich jest ścieżka „z gotowego rekordu"
-(--records-file): rekord wchodzi prosto do upsertu (source_type=facebook) + pobranie zdjęć, bez fetch_listing.
+Facebook: link do posta grupy (share/p/<token> lub permalink) jest obsługiwany po URL — fetch_listing
+czyta go przeglądarką na trwałym profilu ze scrape_facebook.py (wylogowanemu post z galerią „+N" pokaże
+tylko pierwsze zdjęcia; `scrape_facebook.py --login` daje pełną galerię). Dla posta już zeskanowanego
+(scrape_facebook --scan) jest tańsza ścieżka „z gotowego rekordu" (--records-file): rekord wchodzi prosto
+do upsertu (source_type=facebook) + pobranie zdjęć, bez fetch_listing.
 
 Użycie:
   python ingest_listing.py --url <URL> [--added-by search|user] [--score N] [--max-photos 20]

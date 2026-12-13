@@ -72,8 +72,11 @@ w `.gitignore` — baza ofert to prywatne dane użytkownika (PII z ogłoszeń) i
 - `scrape_facebook.py` — deterministyczny czytnik nowych postów z zarejestrowanych grup FB (Playwright,
   trwały profil w `scripts/.fb_profile/` — gitignored); tryby `--login`, `--add-group`, `--scan`, `--commit`.
   Rejestr grup i znaczniki „ostatnio przeczytane" w `fb_groups.py`.
-- `fetch_listing.py --url` — pojedyncze ogłoszenie z wklejonego linku (OLX/Otodom/Morizon/gethome); typ
-  (`dzialka`/`dom`) rozpoznawany automatycznie z danych strony. Zwraca surowy rekord (nie zapisuje).
+- `fetch_listing.py --url` — pojedyncze ogłoszenie z wklejonego linku (OLX/Otodom/Morizon/gethome/Facebook);
+  typ (`dzialka`/`dom`) rozpoznawany automatycznie z danych strony. Zwraca surowy rekord (nie zapisuje).
+  Post FB (link `share/p/<token>` lub permalink grupy) czytany przeglądarką na trwałym profilu ze
+  `scrape_facebook.py` — dane z JSON-a strony (treść/cena/lokalizacja/data/zdjęcia); **wylogowanemu post
+  z galerią „+N" wydaje tylko pierwsze zdjęcia** (pełna galeria po `scrape_facebook.py --login`).
 - `prescreen_candidates.py --candidates-file [--max-dist-km 50]` — etap **pre-screen**: tani filtr na
   danych z listingu (geo: dystans od lokalizacji docelowych z `criteria.md`; area<min; price>max; kategoria
   ROD/przemysł/udział). Zwraca `kept`/`rejected` + `meta.dropped`; tylko `kept` idzie do ingestu. Brak
