@@ -52,8 +52,18 @@ def guess_land_type(rec: dict) -> str | None:
     return None
 
 
+def _fill_contacts(listing_id: str, rec: dict, out: dict) -> None:
+    """Telefony/e-maile z opisu, tytułu, notatek i raw → contact.* (uzupełnia, nie nadpisuje)."""
+    try:
+        res = ml.fill_contacts(listing_id, raw=rec.get("raw"))
+        out["phones"], out["emails"] = res["phones"], res["emails"]
+    except Exception as exc:  # noqa: BLE001 — kontakt nie może zablokować ingestu
+        out["contact_error"] = str(exc)
+
+
 def _fetch_photos_and_landtype(listing_id: str, rec: dict, max_photos: int, out: dict) -> None:
-    """Wspólny finał ingestu: idempotentne pobranie galerii + zgadnięcie land_type. Aktualizuje `out`."""
+    """Wspólny finał ingestu: kontakty + idempotentne pobranie galerii + zgadnięcie land_type. Aktualizuje `out`."""
+    _fill_contacts(listing_id, rec, out)
     try:
         # idempotencja: wyczyść dotychczasowe zdjęcia, by ponowny ingest nie dublował galerii
         import os, glob

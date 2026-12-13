@@ -92,6 +92,15 @@ const { title = 'Działki' } = Astro.props;
         font-size:13px; font-weight:600; cursor:pointer; }
       .btn:disabled { opacity:.6; cursor:default; }
       .btn.ghost { background:var(--panel2); color:var(--text); border:1px solid var(--border); font-weight:500; }
+      /* kontakt na karcie oferty — duże przyciski pod kciuk (tel:/mailto:/wa.me) */
+      .contact-btns { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+      .contact-row { display:flex; gap:8px; flex-wrap:wrap; }
+      .cbtn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:46px;
+        padding:10px 16px; border-radius:10px; background:var(--panel2); border:1px solid var(--border);
+        color:var(--text); font-size:16px; font-weight:600; word-break:break-all; }
+      .cbtn:hover { border-color:var(--accent); }
+      .cbtn.wa { background:rgba(37,211,102,.14); border-color:rgba(37,211,102,.5); color:#4ee08a; }
+      @media (max-width: 640px){ .contact-row .cbtn { flex:1 1 auto; } }
       .statusbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
       .sbtn { font-size:12px; padding:4px 10px; border-radius:8px; border:1px solid var(--border);
         background:var(--panel2); color:var(--text); cursor:pointer; }

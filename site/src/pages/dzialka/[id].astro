@@ -22,6 +22,32 @@ const parcel = d.parcel ?? null;
 
 const mediaIcon = (v) => (v === true || v === 'tak' ? '✓' : v == null || v === false ? '—' : String(v));
 const point = pinOf(d);
+// kontakt: contact.phone/email + listy contact.phones[]/emails[] (ekstraktor scripts/contacts.py)
+const MOBILE = new Set(['45', '50', '51', '53', '57', '60', '66', '69', '72', '73', '78', '79', '88']);
+const normPhone = (p: any): string | null => {
+  let dg = String(p ?? '').replace(/\D/g, '');
+  if (dg.length === 11 && dg.startsWith('48')) dg = dg.slice(2);
+  else if (dg.length === 13 && dg.startsWith('0048')) dg = dg.slice(4);
+  return dg.length === 9 ? '+48' + dg : null;
+};
+const fmtPhone = (n: string, mobile: boolean) => {
+  const dg = n.slice(3);
+  return mobile ? `+48 ${dg.slice(0, 3)} ${dg.slice(3, 6)} ${dg.slice(6)}`
+    : `+48 ${dg.slice(0, 2)} ${dg.slice(2, 5)} ${dg.slice(5, 7)} ${dg.slice(7)}`;
+};
+const phoneList: { tel: string; label: string; wa: string | null }[] = [];
+for (const raw of [d.contact?.phone, ...(d.contact?.phones ?? [])]) {
+  if (!raw) continue;
+  const n = normPhone(raw);
+  const tel = n ?? String(raw).replace(/[^\d+]/g, '');
+  if (!tel || phoneList.some((x) => x.tel === tel)) continue;
+  const mobile = !!n && MOBILE.has(n.slice(3, 5));
+  phoneList.push({ tel, label: n ? fmtPhone(n, mobile) : String(raw), wa: mobile ? 'https://wa.me/' + n!.slice(1) : null });
+}
+const emailList: string[] = [];
+for (const e of [d.contact?.email, ...(d.contact?.emails ?? [])]) {
+  if (typeof e === 'string' && e.includes('@') && !emailList.some((x) => x.toLowerCase() === e.trim().toLowerCase())) emailList.push(e.trim());
+}
 const gpOld: string | undefined = parcel?.geoportal_url
   ?? (Array.isArray(parcel?.parcels) ? parcel.parcels.find((pp: any) => pp.geoportal_url)?.geoportal_url : undefined);
 ---
@@ -44,6 +70,23 @@ const gpOld: string | undefined = parcel?.geoportal_url
         </div>
       </div>
       {d.score != null && <span class="score s-hi" style="font-size:16px;">ocena {d.score}</span>}
+    </div>
+
+    <div class="panel contact-panel">
+      <strong>📇 Kontakt{d.contact?.name ? `: ${d.contact.name}` : ''}</strong>
+      {phoneList.length === 0 && emailList.length === 0
+        ? <p class="muted" style="margin:6px 0 0;">Brak kontaktu w ogłoszeniu{d.url && <> — <a href={offerHref(d.url)} target="_blank" rel="noopener">sprawdź na portalu →</a></>}</p>
+        : <div class="contact-btns">
+            {phoneList.map((p) => (
+              <div class="contact-row">
+                <a class="cbtn" href={`tel:${p.tel}`}>📞 {p.label}</a>
+                {p.wa && <a class="cbtn wa" href={p.wa} target="_blank" rel="noopener">WhatsApp</a>}
+              </div>
+            ))}
+            {emailList.map((e) => (
+              <div class="contact-row"><a class="cbtn" href={`mailto:${e}`}>✉️ {e}</a></div>
+            ))}
+          </div>}
     </div>
 
     <div class="panel statusbar">
@@ -90,7 +133,6 @@ const gpOld: string | undefined = parcel?.geoportal_url
         <dt>Rodzaj</dt><dd>{d.land_type ?? '—'}</dd>
         <dt>Transakcja</dt><dd>{d.transaction === 'rent' ? 'wynajem' : 'sprzedaż'}</dd>
         <dt>Właściciel</dt><dd>{d.owner_type ?? '—'}</dd>
-        <dt>Kontakt</dt><dd>{[d.contact?.name, d.contact?.phone, d.contact?.email].filter(Boolean).join(' · ') || '—'}</dd>
         <dt>MPZP</dt><dd>{d.mpzp?.status ?? '—'}{d.mpzp?.link && <> · <a href={d.mpzp.link} target="_blank" rel="noopener">plan →</a></>}
           {d.mpzp?.note ? ` (${d.mpzp.note})` : ''}</dd>
         <dt>Media</dt><dd>prąd {mediaIcon(d.media?.prad)} · woda {mediaIcon(d.media?.woda)} · kanalizacja {mediaIcon(d.media?.kanalizacja)} · gaz {mediaIcon(d.media?.gaz)}</dd>

@@ -95,7 +95,10 @@ w `.gitignore` — baza ofert to prywatne dane użytkownika (PII z ogłoszeń) i
   tylko ręczne przez przeniesienie pliku z powrotem). `known-sources` zwraca (source, source_id) z `listings/`
   **i** `deleted/` — do dedup w wyszukiwaniu (oferta raz skasowana nie wraca przez ingest). `set-section`
   zapisuje/zastępuje sekcję treści. `set-tags --tags "a,b,c"` zastępuje całą listę tagów oferty
-  (frontmatter `tags[]`; trim + dedup case-insensitive; pusto = wyczyść). `fetch_photos.py --id` — pobranie zdjęć.
+  (frontmatter `tags[]`; trim + dedup case-insensitive; pusto = wyczyść). `contacts (--id ID | --all) [--apply] [--skip ID]`
+  — telefony/e-maile z treści (`contacts.py`: opis/tytuł/notatki/treść .md/raw; telefony → `+48XXXXXXXXX`) do
+  `contact.phone/email` + list `contact.phones[]/emails[]`; uzupełnia, nie nadpisuje; bez `--apply` podgląd;
+  ingest woła to automatycznie (testy: `scripts/test_contacts.py`). `fetch_photos.py --id` — pobranie zdjęć.
 - `geo_analyze.py --id|--lat/--lon [--parcel-no N …] [--region-name NAZWA …]` — pogłębiona analiza terenowa
   (rdzeń skilla `properties-deep-dive`): ULDK GUGiK (nr działki + województwo/powiat/gmina/obręb + geometria),
   NMT GUGiK (wysokość n.p.m., nachylenie, ekspozycja stoku — własna konwersja WGS84→PL-1992, bez `pyproj`),

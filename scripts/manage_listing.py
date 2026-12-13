@@ -15,6 +15,8 @@ Subkomendy:
   note         --id ID --text "..."
   set-status   --id ID --status active|inactive|watch|favorite
   set          --id ID --field contact.phone --value "..."   (wartość parsowana jako JSON, potem string)
+  contacts     (--id ID | --all) [--apply] [--skip ID ...]   (telefony/e-maile z treści → contact.*;
+               bez --apply tylko podgląd; nie nadpisuje istniejących, dopisuje do contact.phones[]/emails[])
   set-tags     --id ID --tags "las,widok,cisza"   (zastępuje całą listę tagów; pusto = wyczyść)
   set-section  --id ID --header "Analiza pogłębiona" (--text "..." | --text-file F | stdin)
   add-photo    --id ID --file PLIK [--file PLIK ...]
@@ -503,6 +505,27 @@ def set_field(listing_id: str, dotted: str, value: Any) -> None:
     save_listing(listing_id, fm, body)
 
 
+def fill_contacts(listing_id: str, apply: bool = True, touch: bool = True, raw: dict | None = None) -> dict:
+    """Wyciągnij telefony/e-maile z treści oferty (contacts.py) i scal z contact.* (bez nadpisywania).
+    raw — pola raw rekordu scrapera (ingest), np. raw.contact_phone z FB.
+    touch=False — nie ruszaj date_updated (backfill nie powinien zmieniać sortowania po aktualizacji)."""
+    import contacts as _contacts
+    fm, body = load_listing(listing_id)
+    found = _contacts.extract_contacts({**fm, "_body": body, "raw": raw or {}})  # raw: rekord scrapera (nie trafia do .md)
+    merged, changed = _contacts.merge_contact(fm.get("contact"), found)
+    old = fm.get("contact") or {}
+    res = {"id": listing_id, "changed": changed, "phones": merged.get("phones") or [],
+           "emails": merged.get("emails") or [],
+           "new_phones": [p for p in merged.get("phones") or [] if p not in (old.get("phones") or [])],
+           "new_emails": [e for e in merged.get("emails") or [] if e not in (old.get("emails") or [])]}
+    if changed and apply:
+        fm["contact"] = merged
+        if touch:
+            fm["date_updated"] = _now_ts()
+        save_listing(listing_id, fm, body)
+    return res
+
+
 def add_photo_files(listing_id: str, files: list[str]) -> list[str]:
     fm, body = load_listing(listing_id)
     dest_dir = os.path.join(PHOTOS_DIR, listing_id)
@@ -784,6 +807,26 @@ def cmd_set(args) -> int:
     return 0
 
 
+def cmd_contacts(args) -> int:
+    ids = list_ids() if args.all else [args.id]
+    skip = set(args.skip or [])
+    results, skipped = [], [i for i in ids if i in skip]
+    for lid in ids:
+        if lid in skip:
+            continue
+        results.append(fill_contacts(lid, apply=args.apply, touch=not args.all))
+    changed = [r for r in results if r["changed"]]
+    out = {
+        "mode": "apply" if args.apply else "dry-run",
+        "scanned": len(results), "skipped": skipped, "changed": len(changed),
+        "with_phone": sum(1 for r in results if r["phones"]),
+        "with_email": sum(1 for r in results if r["emails"]),
+        "examples": [{k: r[k] for k in ("id", "new_phones", "new_emails")} for r in changed[:args.examples]],
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_set_tags(args) -> int:
     raw = args.tags.split(",") if args.tags else []
     tags = set_tags(args.id, raw)
@@ -909,6 +952,15 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--field", required=True)
     st.add_argument("--value", required=True)
     st.set_defaults(func=cmd_set)
+
+    ct = sub.add_parser("contacts", help="Telefony/e-maile z treści oferty → contact.* (bez --apply: podgląd)")
+    ctsel = ct.add_mutually_exclusive_group(required=True)
+    ctsel.add_argument("--id")
+    ctsel.add_argument("--all", action="store_true", help="wszystkie oferty (backfill; nie rusza date_updated)")
+    ct.add_argument("--apply", action="store_true", help="zapisz (bez tego tylko dry-run)")
+    ct.add_argument("--skip", action="append", help="pomiń ofertę (np. z trwającą oceną w tle)")
+    ct.add_argument("--examples", type=int, default=10)
+    ct.set_defaults(func=cmd_contacts)
 
     tg = sub.add_parser("set-tags", help="Ustaw (zastąp) tagi oferty; --tags rozdzielane przecinkiem")
     tg.add_argument("--id", required=True)
