@@ -272,7 +272,11 @@ const { title = 'Działki' } = Astro.props;
           const res = await post('/api/status', { id, status });
           if (!res.ok) return toast('Błąd statusu: ' + (res.error || ''), { err: true, hide: 7000 });
           if (status === 'favorite' && opts.deepdiveIfNone) {
-            return window.runJob('/api/deepdive', { id, favorite: true }, 'Ulubione → deep-dive');
+            // deep-dive idzie w tle (widać go we wskaźniku zadań w rogu) — nie blokujemy UI kręciołkiem
+            let dd; try { dd = await post('/api/deepdive', { id, favorite: true }); } catch (e) {}
+            toast(dd && dd.ok ? 'Ulubione ✓ — deep-dive w tle' : 'Ulubione ✓ (deep-dive nie ruszył)', { hide: 2200 });
+            rememberHere(id);
+            return setTimeout(() => location.reload(), 900);
           }
           toast('Status: ' + status + ' ✓', { hide: 1400 }); rememberHere(id);
           setTimeout(() => location.reload(), 400);
