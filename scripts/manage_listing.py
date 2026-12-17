@@ -9,6 +9,8 @@ ID pliku = YYYYMMDD_NNN (data dodania + numer kolejny), więc lista sortuje się
 Deduplikacja po (source, source_id): ponowny upsert tej samej oferty aktualizuje istniejący plik.
 Ta sama oferta z INNEGO portalu (agencje wystawiają wszędzie) nie tworzy nowego pliku — trafia do
 alt_sources[] istniejącej oferty (dopasowanie: powierzchnia + cena ±1% + miejscowość/≤3 km).
+Ogłoszenie wystawione PONOWNIE na tym samym portalu (nowe source_id i URL) — tak samo, ale dodatkowo
+wymagany jest niemal identyczny opis (same_offer_relisted), bo serie działek mają te same parametry.
 
 Subkomendy:
   upsert       --json-file F | --stdin   [--source-type listing|geoportal] [--status S] [--score N]
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import difflib
 import json
 import math
 import os
@@ -184,6 +187,8 @@ def find_by_alt(source: Any, source_id: Any, url: Any) -> str | None:
 
 # --- ta sama oferta na różnych portalach -----------------------------------
 CROSS_PRICE_TOL = 0.01  # cena ±1% (zaokrąglenia typu 399 999 / 399 000 nie, 420 000 / 419 999 tak)
+RELIST_DESC_SIM = 0.9   # ponowne wystawienie na tym samym portalu: zgodność opisów (słowa)
+RELIST_MIN_WORDS = 20   # krótszy opis nie wystarcza, by odróżnić dubel od sąsiedniej działki
 CROSS_MAX_KM = 3.0      # gdy miejscowość różnie zapisana (np. wieś vs gmina) — współrzędne blisko
 
 
@@ -202,12 +207,8 @@ def _km(a: dict, b: dict) -> float | None:
     return math.hypot(dx, dy)
 
 
-def same_offer_cross_portal(a: dict, b: dict) -> bool:
-    """Ta sama oferta wystawiona na RÓŻNYCH portalach (każdy nadaje własne source_id i URL).
-    Konserwatywnie: inny portal, ten sam rodzaj, identyczna powierzchnia, cena ±1% oraz ta sama
-    miejscowość albo współrzędne ≤3 km."""
-    if not a.get("source") or not b.get("source") or a.get("source") == b.get("source"):
-        return False
+def _same_params(a: dict, b: dict) -> bool:
+    """Ten sam rodzaj, identyczna powierzchnia, cena ±1% oraz ta sama miejscowość albo współrzędne ≤3 km."""
     if a.get("kind") and b.get("kind") and a.get("kind") != b.get("kind"):
         return False
     if not a.get("area_m2") or a.get("area_m2") != b.get("area_m2"):
@@ -222,6 +223,36 @@ def same_offer_cross_portal(a: dict, b: dict) -> bool:
     return d is not None and d <= CROSS_MAX_KM
 
 
+def same_offer_cross_portal(a: dict, b: dict) -> bool:
+    """Ta sama oferta wystawiona na RÓŻNYCH portalach (każdy nadaje własne source_id i URL)."""
+    if not a.get("source") or not b.get("source") or a.get("source") == b.get("source"):
+        return False
+    return _same_params(a, b)
+
+
+def _desc_words(fm: dict) -> list[str]:
+    return re.findall(r"\w+", (fm.get("description") or "").lower())
+
+
+def _desc_parcels(fm: dict) -> set[str]:
+    return set(re.findall(r"\b\d{1,4}/\d{1,3}\b", fm.get("description") or ""))
+
+
+def same_offer_relisted(a: dict, b: dict) -> bool:
+    """To samo ogłoszenie wystawione PONOWNIE na tym samym portalu (nowe source_id i URL). Sąsiednie
+    działki z serii mają te same parametry, więc wymagamy też opisu zgodnego w ≥90% słów i nie łączymy,
+    gdy opisy podają rozłączne numery działek."""
+    if not (_sources_of(a) & _sources_of(b)) or not _same_params(a, b):
+        return False
+    wa, wb = _desc_words(a), _desc_words(b)
+    if min(len(wa), len(wb)) < RELIST_MIN_WORDS:
+        return False
+    pa, pb = _desc_parcels(a), _desc_parcels(b)
+    if pa and pb and not pa & pb:
+        return False
+    return difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio() >= RELIST_DESC_SIM
+
+
 def _sources_of(fm: dict) -> set[str]:
     return {str(fm.get("source"))} | {str(x.get("source")) for x in fm.get("alt_sources") or []}
 
@@ -234,6 +265,15 @@ def find_cross_portal(record: dict) -> str | None:
         if str(record.get("source")) in _sources_of(fm):
             continue
         if same_offer_cross_portal(fm, record):
+            return lid
+    return None
+
+
+def find_relisted(record: dict) -> str | None:
+    """Istniejąca oferta, której `record` jest ponownym wystawieniem na tym samym portalu."""
+    for lid in list_ids():
+        fm, _ = load_listing(lid)
+        if same_offer_relisted(fm, record):
             return lid
     return None
 
@@ -352,8 +392,9 @@ def upsert(record: dict, source_type: str = "listing", status: str | None = None
     if not existing:
         existing = find_by_url(record.get("url"))
     if not existing:
-        # ta sama oferta z innego portalu (znana już jako alt albo dopasowana po treści)
-        twin = find_by_alt(source, source_id, record.get("url")) or find_cross_portal(record)
+        # ta sama oferta z innego portalu lub wystawiona ponownie (znana już jako alt albo dopasowana po treści)
+        twin = (find_by_alt(source, source_id, record.get("url")) or find_relisted(record)
+                or find_cross_portal(record))
         if twin:
             attach_alt_source(twin, record)
             return {"id": twin, "created": False, "merged": True}
@@ -644,18 +685,20 @@ def known_keys() -> list[dict]:
     return _scan_keys(LISTINGS_DIR, "active") + _scan_keys(DELETED_DIR, "deleted")
 
 
-_STATUS_RANK = {"favorite": 3, "watch": 2, "active": 1, "inactive": 0}
+# Status po scaleniu dubli = najwyższa ranga. `inactive` przed `active`: active to wartość domyślna nowej
+# oferty, a inactive nadał użytkownik — odrzucona oferta nie może wrócić tylko dlatego, że ją wystawiono ponownie.
+_STATUS_RANK = {"favorite": 3, "watch": 2, "inactive": 1, "active": 0}
 
 
 def _richness(fm: dict, listing_id: str) -> tuple:
     """Klucz „bogactwa" rekordu do wyboru, który z duplikatów zachować (większy = lepszy).
-    Priorytet: status (ulubione/obserwowane najwyżej) → deep-dive → notatki → potwierdzona działka →
+    Priorytet: deep-dive (nie przenosi się przy scalaniu, status tak) → status (_STATUS_RANK) → notatki → potwierdzona działka →
     ma ocenę → liczba zdjęć (praca włożona w ofertę waży więcej niż dane z portalu);
     remis rozstrzyga niższe ID (starsza/kanoniczna oferta)."""
     num = int(listing_id.split("_")[1]) if "_" in listing_id else 0
     return (
-        _STATUS_RANK.get(fm.get("status"), 0),
         1 if fm.get("deep_dive") else 0,
+        _STATUS_RANK.get(fm.get("status"), 0),
         len(fm.get("notes") or []),
         1 if (fm.get("parcel") or {}).get("confirmed") else 0,
         1 if fm.get("score") is not None else 0,
@@ -698,6 +741,11 @@ def find_duplicate_groups() -> tuple[list[list[str]], dict, set[str]]:
     for grp in list(by_sid.values()) + list(by_url.values()):
         for j in grp[1:]:
             union(grp[0], j)
+    # ponowne wystawienia na tym samym portalu
+    for x, a in enumerate(ids):
+        for b in ids[x + 1:]:
+            if find(a) != find(b) and same_offer_relisted(meta[a], meta[b]):
+                union(a, b)
     # między portalami: łącz tylko, gdy grupy nie mają wspólnego portalu — dwie oferty z tego samego
     # portalu o tej samej cenie/powierzchni to raczej różne działki z serii niż dubel.
     cross: set[str] = set()
@@ -718,7 +766,7 @@ def find_duplicate_groups() -> tuple[list[list[str]], dict, set[str]]:
 
 
 def _merge_into(keeper: str, losers: list[str]) -> None:
-    """Przenieś do keepera to, co użytkownik zebrał na dublach: źródła (alt_sources), notatki, tagi
+    """Przenieś do keepera to, co zebrano na dublach: źródła (alt_sources), notatki, tagi, brakujący kontakt
     i najwyższy status (ulubione/obserwowane nie mogą zniknąć przez scalenie)."""
     fm, body = load_listing(keeper)
     for lid in losers:
@@ -729,6 +777,12 @@ def _merge_into(keeper: str, losers: list[str]) -> None:
         fm["tags"] = _norm_tags(list(fm.get("tags") or []) + list(lfm.get("tags") or []))
         if _STATUS_RANK.get(lfm.get("status"), 0) > _STATUS_RANK.get(fm.get("status"), 0):
             fm["status"] = lfm.get("status")
+        contact = fm.setdefault("contact", {})
+        for k, v in (lfm.get("contact") or {}).items():
+            if v and not contact.get(k):
+                contact[k] = v
+        if lfm.get("seen") and not fm.get("seen"):
+            fm["seen"], fm["seen_at"] = True, lfm.get("seen_at")
     fm["date_updated"] = _now_ts()
     save_listing(keeper, fm, body)
 
@@ -748,11 +802,37 @@ def dedupe(apply: bool = False) -> list[dict]:
                      "title": meta[keeper].get("title"),
                      "url": _norm_url(meta[keeper].get("url"))})
         if apply:
-            _merge_into(keeper, losers)
-            for i in losers:
-                delete_listing(i)
-            log_history(keeper, f"dedup: scalono duplikaty {', '.join(losers)} (skasowane)")
+            merge_listings(keeper, losers)
     return plan
+
+
+def merge_listings(keeper: str, losers: list[str]) -> None:
+    """Scal duble do keepera i przenieś je do deleted/."""
+    _merge_into(keeper, losers)
+    for i in losers:
+        delete_listing(i)
+    log_history(keeper, f"dedup: scalono duplikaty {', '.join(losers)} (skasowane)")
+
+
+def find_suspects() -> list[dict]:
+    """Pary z tego samego portalu o tych samych parametrach, ale innym opisie: dubel (np. druga agencja)
+    albo sąsiednia działka z serii. Nie scalamy automatycznie — do sprawdzenia i `merge`."""
+    ids = list_ids()
+    meta = {i: load_listing(i)[0] for i in ids}
+    return [{"ids": [a, b], "titles": [meta[a].get("title"), meta[b].get("title")],
+             "urls": [meta[a].get("url"), meta[b].get("url")]}
+            for x, a in enumerate(ids) for b in ids[x + 1:]
+            if _sources_of(meta[a]) & _sources_of(meta[b]) and _same_params(meta[a], meta[b])
+            and not same_offer_relisted(meta[a], meta[b])]
+
+
+def cmd_merge(args) -> int:
+    losers = [i for i in args.dup if i != args.keep]
+    for i in [args.keep] + losers:
+        load_listing(i)  # błąd przed jakąkolwiek zmianą, jeśli ID nie istnieje
+    merge_listings(args.keep, losers)
+    print(json.dumps({"keep": args.keep, "deleted": losers}, ensure_ascii=False))
+    return 0
 
 
 def mark_seen(listing_id: str) -> None:
@@ -783,7 +863,8 @@ def cmd_known(args) -> int:
 
 def cmd_dedupe(args) -> int:
     plan = dedupe(apply=args.apply)
-    print(json.dumps({"applied": args.apply, "groups": len(plan), "plan": plan},
+    print(json.dumps({"applied": args.apply, "groups": len(plan), "plan": plan,
+                      "suspects": find_suspects()},
                      ensure_ascii=False, indent=2))
     return 0
 
@@ -941,6 +1022,11 @@ def build_parser() -> argparse.ArgumentParser:
     dd = sub.add_parser("dedupe", help="Wykryj duplikaty (source_id/URL + ta sama oferta na innym portalu); scal do najbogatszej, resztę do deleted")
     dd.add_argument("--apply", action="store_true", help="wykonaj (bez tego tylko plan/dry-run)")
     dd.set_defaults(func=cmd_dedupe)
+
+    mg = sub.add_parser("merge", help="Scal wskazane duble do oferty --keep (duble trafiają do deleted)")
+    mg.add_argument("--keep", required=True)
+    mg.add_argument("--dup", required=True, nargs="+")
+    mg.set_defaults(func=cmd_merge)
 
     lg = sub.add_parser("log", help="Dopisz wpis do sekcji ## Historia")
     lg.add_argument("--id", required=True)

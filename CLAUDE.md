@@ -88,7 +88,10 @@ w `.gitignore` — baza ofert to prywatne dane użytkownika (PII z ogłoszeń) i
 - `manage_listing.py` (upsert/note/set-status/set/set-tags/set-section/seen/delete/known-sources/add-photo/list/get) —
   bezpieczny merge frontmattera, ID `YYYYMMDD_NNN`, dedup po (source, source_id)/URL, a **między portalami**
   po treści (ta sama powierzchnia + cena ±1% + miejscowość lub ≤3 km): oferta z innego portalu nie tworzy
-  nowego pliku, tylko trafia do `alt_sources[]` istniejącej (na karcie „także na…"). `dedupe [--apply]`
+  nowego pliku, tylko trafia do `alt_sources[]` istniejącej (na karcie „także na…"). Ponowne
+  wystawienie na TYM SAMYM portalu: te same parametry + opis zgodny w ≥90% (serie działek mają te same parametry);
+  pary z innym opisem `dedupe` zwraca w `suspects` — po sprawdzeniu scala się je przez `merge --keep ID --dup ID…`.
+  `dedupe [--apply]`
   scala istniejące duble (zostaje najbogatsza; notatki/tagi/najwyższy status/źródła przenoszone, reszta do `deleted/`). Statusy:
   `active/inactive/watch/favorite` (`favorite` = Ulubione → cel pogłębionej analizy). `delete` przenosi
   ofertę do **`properties/listings/deleted/`** (SKASOWANA — poza listą i stroną, usuwa zdjęcia; przywrócenie

@@ -200,7 +200,8 @@ z `deleted/`). Zostawia najbogatszy rekord, resztę przenosi do `deleted/`:
 ```
 PYTHONIOENCODING=utf-8 python scripts/manage_listing.py dedupe --apply
 ```
-Zaraportuj `groups` (ile par scalono) i co skasowano. Pomiń w trybie PRZEOCEŃ ISTNIEJĄCE (nie dopisujesz
+Zaraportuj `groups` (ile par scalono) i co skasowano. Pary z `suspects` (ten sam portal i parametry,
+inny opis — druga agencja albo sąsiednia działka z serii) wypisz z linkami do obu ogłoszeń; nie scalaj ich sam. Pomiń w trybie PRZEOCEŃ ISTNIEJĄCE (nie dopisujesz
 nowych, więc nie ma czego deduplikować).
 
 ## Krok 6: Commit znaczników grup FB (gdy był Krok 1b)
