@@ -72,3 +72,16 @@ const STATUS_PRIORITY_BASE: Record<string, number> = {
 export function autoPriority(status: string, score: number | null | undefined): number {
   return (STATUS_PRIORITY_BASE[status] ?? 100_000) + (score ?? 0) * 100;
 }
+
+// Wspólna prezentacja oceny i statusu — lista i karta oferty muszą pokazywać to samo.
+export function scoreClass(score: number | null | undefined): string {
+  return score == null ? 's-na' : score >= 75 ? 's-hi' : score >= 50 ? 's-mid' : 's-lo';
+}
+
+const STATUS_NAMES: Record<string, string> = {
+  active: 'aktywna', watch: 'obserwowana', favorite: 'ulubiona', inactive: 'nieaktywna',
+};
+
+export function statusName(status: string | null | undefined): string {
+  return STATUS_NAMES[status ?? ''] ?? status ?? '—';
+}

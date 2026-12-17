@@ -1,6 +1,6 @@
 ---
 export const prerender = false;
-import { readAllListings, readPriorityRegistry, autoPriority, offerHref, pinOf } from '../server/listings';
+import { readAllListings, readPriorityRegistry, autoPriority, offerHref, pinOf, scoreClass, statusName } from '../server/listings';
 import Base from '../layouts/Base.astro';
 
 const entries = readAllListings().map((l) => ({ data: l }));
@@ -36,8 +36,6 @@ const points = entries
 const center = points.length
   ? [points.reduce((s, p) => s + p.lat, 0) / points.length, points.reduce((s, p) => s + p.lon, 0) / points.length]
   : [51.1, 17.03];
-
-const scoreClass = (s) => (s == null ? 's-na' : s >= 75 ? 's-hi' : s >= 50 ? 's-mid' : 's-lo');
 
 // znane tagi ze wszystkich ofert — do filtra „tagi" (zaznaczenie = AND)
 const allTags = [...new Set(entries.flatMap((e) => e.data.tags ?? []))].sort((a, b) => a.localeCompare(b, 'pl'));
@@ -158,7 +156,7 @@ const allTags = [...new Set(entries.flatMap((e) => e.data.tags ?? []))].sort((a,
             <div class="body">
               <div class="row">
                 <span class={`score ${scoreClass(d.score)}`}>{d.score ?? '—'}</span>
-                <span class={`st st-${d.status}`}>{d.status}</span>
+                <span class={`st st-${d.status}`}>{statusName(d.status)}</span>
                 {d.url && d.source_type !== 'geoportal' && (
                   <a class="portal" href={offerHref(d.url)} target="_blank" rel="noopener">{d.source ?? 'ogłoszenie'} ↗</a>
                 )}

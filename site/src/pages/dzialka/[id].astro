@@ -1,6 +1,6 @@
 ---
 export const prerender = false;
-import { readListing, readAllListings, renderMarkdown, offerHref, pinOf } from '../../server/listings';
+import { readListing, readAllListings, renderMarkdown, offerHref, pinOf, scoreClass, statusName } from '../../server/listings';
 import Base from '../../layouts/Base.astro';
 
 // Odczyt wprost z .md na każde żądanie — zawsze świeże po mutacji (status/notatki/deep-dive/tagi).
@@ -56,7 +56,7 @@ const gpOld: string | undefined = parcel?.geoportal_url
     <a class="back" href="/">← wszystkie działki</a>
     <h1 style="font-size:16px;">{d.title ?? '(bez tytułu)'}</h1>
     <span class="idtag" style="margin-left:8px;">nr oferty: {d.id}</span>
-    <span class={`st st-${d.status}`} style="margin-left:8px;">{d.status}</span>
+    <span class={`st st-${d.status}`} style="margin-left:8px;">{statusName(d.status)}</span>
   </header>
 
   <main class="detail">
@@ -69,7 +69,7 @@ const gpOld: string | undefined = parcel?.geoportal_url
           {d.location?.city ? ` · ${d.location.city}` : ''}
         </div>
       </div>
-      {d.score != null && <span class="score s-hi" style="font-size:16px;">ocena {d.score}</span>}
+      {d.score != null && <span class={`score ${scoreClass(d.score)}`} style="font-size:16px;">ocena {d.score}</span>}
     </div>
 
     <div class="panel contact-panel">
