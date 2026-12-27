@@ -3,6 +3,7 @@ export const prerender = false;
 import { passwordConfigured } from '../server/auth';
 const configured = passwordConfigured();
 const err = Astro.url.searchParams.has('e');
+const blok = Number(Astro.url.searchParams.get('b')) || 0;
 ---
 <!doctype html>
 <html lang="pl">
@@ -32,6 +33,7 @@ const err = Astro.url.searchParams.has('e');
       <h1>🌱 Działki</h1>
       <p>Strona prywatna — podaj hasło dostępu.</p>
       {err && <p class="err">Błędne hasło — spróbuj ponownie.</p>}
+      {blok > 0 && <p class="err">Za dużo błędnych prób — spróbuj za {blok} min.</p>}
       {configured ? (
         <form method="POST" action="/api/auth/login">
           <input type="password" name="password" placeholder="hasło" autofocus autocomplete="current-password" />

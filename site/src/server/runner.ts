@@ -128,7 +128,7 @@ export function startClaudeJob(
 
   const child = spawn(
     exe,
-    ['-p', prompt, '--dangerously-skip-permissions', '--output-format', 'text'],
+    ['-p', prompt, '--dangerously-skip-permissions', '--strict-mcp-config', '--output-format', 'text'],
     { cwd: PROJECT_DIR, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
   );
   child.stdout.on('data', (d) => (job.output += d.toString()));

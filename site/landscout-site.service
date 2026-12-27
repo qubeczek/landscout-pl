@@ -9,12 +9,12 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=%h/projects/landscout-pl/site
-Environment=PATH=%h/.local/share/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/projects/landscout-pl/.venv/bin:%h/.local/share/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=HOST=127.0.0.1
 Environment=PORT=4321
 Environment=NODE_ENV=production
 EnvironmentFile=-%h/projects/landscout-pl/site/.env
-ExecStart=%h/.local/share/node/bin/node ./dist/server/entry.mjs
+ExecStart=%h/projects/landscout-pl/site/odizolowany.sh %h/.local/share/node/bin/node ./dist/server/entry.mjs
 Restart=on-failure
 RestartSec=5
 
